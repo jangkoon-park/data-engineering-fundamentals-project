@@ -2,30 +2,76 @@
 
 ## Overview
 
-This project is a structured study of core data engineering concepts,
-with a focus on **translating theory into practical system design decisions**.
+This project demonstrates how I design real-world data pipelines
+with a focus on **architectural trade-offs, system boundaries, and reliability**.
 
-Rather than summarizing a book, this repository captures:
+This project reflects how I approach production pipeline design —
+prioritizing reliability, reproducibility, and system isolation.
 
-* key concepts in data engineering
-* trade-offs between architectural choices
-* how those decisions are applied to real pipeline systems
+Rather than summarizing theory, this repository shows:
+
+- how data systems are structured end-to-end
+- how design decisions are made — and why
+- how those decisions impact pipeline reliability and maintainability
+
+---
+
+## What This Project Demonstrates
+
+- Designed and documented a batch pipeline: **NiFi → Airflow → Elasticsearch**
+- Evaluated file-based vs. Kafka architecture and documented the trade-off with clear rationale
+- Enforced explicit schema normalization before serving to prevent Elasticsearch mapping conflicts
+- Structured each layer with clear boundaries to enable independent failure recovery
+- Applied idempotent transformation design to ensure safe pipeline reruns
+
+---
+
+## Example Scenario
+
+Designed a batch pipeline for structured data ingestion
+where **consistency, reproducibility, and failure isolation**
+were more critical than real-time processing.
 
 ---
 
 ## Purpose
 
-The goal of this project is not to learn tools in isolation, but to understand:
+The goal is not to learn tools in isolation, but to demonstrate:
 
-> how data systems are designed
-> and why certain architectural decisions are made
+> how data systems are designed  
+> and why certain architectural decisions are made over alternatives
 
 This includes:
 
-* ingestion strategies
-* storage design
-* transformation approaches
-* serving patterns
+- ingestion strategies
+- storage design
+- transformation approaches
+- serving patterns
+
+---
+
+## Pipeline
+
+```text
+[Source Data]
+      │
+      ▼
+┌─────────────┐
+│  Apache     │  ← Ingestion Layer
+│  NiFi       │     file-based, bounded, reproducible
+└─────────────┘
+      │
+      ▼
+┌─────────────┐
+│  Apache     │  ← Transformation Layer
+│  Airflow    │     batch, schema normalization, idempotent
+└─────────────┘
+      │
+      ▼
+┌─────────────┐
+│Elasticsearch│  ← Serving Layer
+└─────────────┘     explicit mapping, index-based retrieval
+```
 
 ---
 
@@ -50,94 +96,39 @@ data-engineering-fundamentals-project/
 
 ---
 
-## Key Concepts
+## Key Design Decisions
 
-This repository covers the core layers of data engineering systems:
+| Decision | Chosen | Alternative | Reason |
+|---|---|---|---|
+| Data transport | File-based (NiFi) | Kafka | No real-time requirement; reproducibility and simplicity prioritized |
+| Processing model | Batch (Airflow) | Stream (Flink / Spark Streaming) | Bounded dataset; deterministic execution required |
+| Schema enforcement | Explicit mapping | Elasticsearch dynamic mapping | Prevent silent mapping conflicts and document rejection |
 
-* **Data Generation & Ingestion**
-* **Storage Systems**
-* **Data Transformation**
-* **Serving & Query Layer**
-
-Each concept is documented with a focus on:
-
-* system role
-* common patterns
-* real-world implications
+Each decision is documented in [`decisions/`](./decisions/) with full trade-off analysis.
 
 ---
 
-## Design Decisions
+## Concepts Covered
 
-A central part of this project is understanding **trade-offs**.
+| Layer | Topics |
+|---|---|
+| Ingestion | Batch vs. streaming ingestion, CDC, push vs. pull, file vs. event-based |
+| Storage | Object storage, OLTP vs. OLAP, schema-on-read vs. schema-on-write, file formats |
+| Transformation | Structural transformation, cleaning, business logic, idempotency, batch vs. incremental |
+| Serving | Query patterns, pre-aggregation, consistency and freshness, search index serving |
 
-Examples include:
-
-* File-based pipeline vs message-based pipeline (Kafka)
-* Batch processing vs streaming processing
-* Schema-on-read vs schema-on-write
-
-Each decision is documented with:
-
-* context
-* advantages / disadvantages
-* when to use each approach
-
----
-
-## Mapping to Real Pipeline
-
-The concepts and decisions in this project are applied to a real pipeline system:
-
-```text
-NiFi → ingestion layer  
-Airflow → batch processing layer  
-Elasticsearch → serving layer
-```
-
-### Key Design Choices
-
-* File-based transfer instead of Kafka
-  → simplifies reproducibility and isolates system boundaries
-
-* Batch processing instead of streaming
-  → ensures deterministic execution in a local environment
-
-* Explicit schema normalization in processing layer
-  → ensures compatibility between ingestion and serving
-
----
-
-## Key Concepts Summary
-
-The file `key_concepts.md` includes essential topics such as:
-
-* Change Data Capture (CDC)
-* Message queues and event streaming
-* Data consistency and duplication issues
-* System boundaries and failure points
+Full concept documentation in [`concepts/`](./concepts/).  
+Foundational reference terms in [`key_concepts.md`](./key_concepts.md).
 
 ---
 
 ## Key Takeaway
 
-This project is not about memorizing concepts.
-
+This project is not about memorizing concepts or listing tools.  
 It is about:
 
-> understanding how data systems are designed
-> and how theoretical concepts translate into practical architecture
+> understanding how data systems are designed  
+> and demonstrating that architectural decisions can be made — and defended
 
----
-
-## 한국어 요약
-
-이 프로젝트는 데이터 엔지니어링 핵심 개념을 정리하는 것이 아니라,
-**개념을 실제 설계 판단으로 연결하는 것을 목표로 합니다.**
-
-* 데이터 수집, 저장, 변환, 서빙 전 계층 개념 정리
-* 파일 vs Kafka, 배치 vs 스트리밍 등 설계 선택 비교
-* 실제 파이프라인(NiFi → Airflow → Elasticsearch)에 적용
-
-핵심은 “무엇을 배웠는가”가 아니라
-**“왜 그렇게 설계했는가”입니다.**
+Every design choice in this pipeline has a documented reason.  
+Every alternative was considered before being rejected.
