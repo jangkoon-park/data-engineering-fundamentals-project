@@ -1,11 +1,12 @@
 # Storage Systems
 
-## What This Layer Does
+## Overview
 
-Storage is where data lives between pipeline stages.  
-The design of the storage layer determines **how data is accessed, how long it's retained, and how well the system scales**.
+Designed the storage strategy for a batch data pipeline, balancing **flexibility, cost, and query performance**.
 
-> Storage is not passive. The choice of storage system shapes every query pattern downstream.
+The storage layer determines how data is accessed, how long it is retained, and how the system scales.
+
+> Storage is not passive — the choice of storage system directly shapes downstream query patterns.
 
 ---
 
@@ -15,16 +16,16 @@ The design of the storage layer determines **how data is accessed, how long it's
 
 Stores data as files (CSV, JSON, Parquet, Avro) in a flat namespace.
 
-| Aspect | Characteristic |
-|---|---|
-| Examples | S3, GCS, Azure Blob, local filesystem |
-| Access pattern | File-level reads and writes |
-| Schema | Schema-on-read — structure is interpreted at query time |
-| Cost | Low per GB |
-| Best fit | Raw data lake, staging area, archival |
+| Aspect         | Characteristic                                       |
+| -------------- | ---------------------------------------------------- |
+| Examples       | S3, GCS, Azure Blob, local filesystem                |
+| Access pattern | File-level reads and writes                          |
+| Schema         | Schema-on-read — structure interpreted at query time |
+| Cost           | Low per GB                                           |
+| Best fit       | Raw data lake, staging, archival                     |
 
-**Trade-off:**  
-Object storage is cheap and flexible, but queries require full file scans unless combined with a columnar format like Parquet and a query engine like Spark or Athena.
+**Trade-off**
+Cheap and flexible, but inefficient for queries without columnar formats (e.g., Parquet) and query engines.
 
 ---
 
@@ -32,97 +33,110 @@ Object storage is cheap and flexible, but queries require full file scans unless
 
 Row-oriented storage optimized for transactional workloads.
 
-| Aspect | Characteristic |
-|---|---|
-| Examples | PostgreSQL, MySQL, Oracle |
-| Access pattern | Row-level reads and writes |
-| Schema | Schema-on-write — enforced at insert time |
-| Strength | ACID compliance, joins, referential integrity |
-| Best fit | Operational systems, transactional data |
+| Aspect         | Characteristic                     |
+| -------------- | ---------------------------------- |
+| Examples       | PostgreSQL, MySQL, Oracle          |
+| Access pattern | Row-level reads and writes         |
+| Schema         | Schema-on-write                    |
+| Strength       | ACID, joins, referential integrity |
+| Best fit       | Operational systems                |
 
-**Why not for analytics:**  
-OLTP databases scan entire rows even when only a few columns are needed.  
-For large-scale analytical queries, this is inefficient.
+**Limitation for analytics**
+Full row scans are inefficient for large-scale analytical queries.
 
 ---
 
 ### Columnar / Analytical Databases (OLAP)
 
-Column-oriented storage optimized for aggregation and analytical queries.
+Column-oriented storage optimized for analytics.
 
-| Aspect | Characteristic |
-|---|---|
-| Examples | BigQuery, Redshift, ClickHouse, DuckDB |
-| Access pattern | Column-level scans across large datasets |
-| Strength | Fast aggregations, compression, vectorized execution |
-| Best fit | Dashboards, reporting, large-scale analytics |
-
-**Why columnar is faster for analytics:**  
-Reading only the columns a query needs — instead of full rows — dramatically reduces I/O.  
-Compression is also more effective on homogeneous column data.
+| Aspect         | Characteristic                         |
+| -------------- | -------------------------------------- |
+| Examples       | BigQuery, Redshift, ClickHouse, DuckDB |
+| Access pattern | Column-level scans                     |
+| Strength       | Fast aggregation, compression          |
+| Best fit       | Reporting, dashboards                  |
 
 ---
 
 ### Search / Document Stores
 
-Optimized for full-text search and flexible document retrieval.
+Optimized for search and flexible document retrieval.
 
-| Aspect | Characteristic |
-|---|---|
-| Examples | Elasticsearch, OpenSearch, MongoDB |
-| Access pattern | Index-based lookup, full-text search |
-| Schema | Flexible — documents can vary in structure |
-| Best fit | Log analysis, search interfaces, semi-structured data |
+| Aspect         | Characteristic                     |
+| -------------- | ---------------------------------- |
+| Examples       | Elasticsearch, OpenSearch, MongoDB |
+| Access pattern | Index-based lookup                 |
+| Schema         | Flexible                           |
+| Best fit       | Search, logs, semi-structured data |
 
 ---
 
 ## Schema-on-Read vs. Schema-on-Write
 
-This is one of the most consequential storage design decisions.
+|              | Schema-on-Write  | Schema-on-Read  |
+| ------------ | ---------------- | --------------- |
+| When applied | Insert time      | Query time      |
+| Data quality | Early validation | Late validation |
+| Flexibility  | Lower            | Higher          |
+| Performance  | Faster           | Depends         |
 
-| | Schema-on-Write | Schema-on-Read |
-|---|---|---|
-| When schema is applied | At insert time | At query time |
-| Data quality enforcement | Early — errors caught at ingestion | Late — errors surface at query time |
-| Flexibility | Lower | Higher |
-| Query performance | Generally faster | Depends on file format and engine |
-| Typical storage | RDBMS, data warehouses | Data lakes, object storage |
+**Design decision in this project**
+Applied schema normalization in the transformation layer to combine:
 
-**Principle:**  
-Schema-on-write is safer when data quality is critical and structure is stable.  
-Schema-on-read is better when schema evolves frequently or data sources are heterogeneous.
-
-In this project, explicit schema normalization is applied in the transformation layer —  
-combining the flexibility of raw file storage with enforced structure before serving.
+* flexibility of raw storage
+* stability of structured serving
 
 ---
 
-## Storage Layer Design Principles
+## Storage Design Principles
 
-**1. Separate raw from processed**  
-Raw data should be preserved as-is. Processed data lives in a separate layer.  
-This allows reprocessing without re-ingestion.
+### 1. Separate Raw and Processed Data
 
-**2. Match storage to access pattern**  
-Don't use a relational DB where object storage fits.  
-Don't use object storage where indexed lookup is required.
+* Raw data preserved as-is
+* Processed data stored separately
 
-**3. Format matters**  
-- CSV: human-readable, no schema enforcement, no compression
-- JSON: flexible, verbose, poor for large-scale analytics
-- Parquet: columnar, compressed, optimized for analytical engines
+→ Enables safe reprocessing
+
+---
+
+### 2. Match Storage to Access Pattern
+
+* Object storage for files
+* Index-based storage for search
+
+→ Avoids misuse of systems
+
+---
+
+### 3. Format Matters
+
+* CSV → simple but no schema enforcement
+* JSON → flexible but inefficient
+* Parquet → optimized for analytics
 
 ---
 
 ## Applied to This Project
 
-| Stage | Storage Used | Reason |
-|---|---|---|
-| Raw data | Local filesystem (flat files) | Simplicity, reproducibility, no external dependency |
-| Processed data | Structured files post-transformation | Explicit schema normalization before serving |
-| Serving layer | Elasticsearch | Index-based retrieval, flexible document model |
+I designed a **file-based storage strategy** to ensure reproducibility and failure isolation.
 
-**Design rationale:**  
-The pipeline uses file-based storage deliberately.  
-In a production system, S3 + Parquet would be the natural choice for the intermediate layer.  
-Here, local files serve the same structural role while keeping the environment self-contained.
+| Stage          | Storage Used     | Reason                              |
+| -------------- | ---------------- | ----------------------------------- |
+| Raw data       | Local filesystem | Simple, reproducible, no dependency |
+| Processed data | Structured files | Schema normalization before serving |
+| Serving layer  | Elasticsearch    | Fast indexed retrieval              |
+
+**Result**
+
+* Enabled safe reprocessing
+* Simplified debugging
+* Reduced system complexity
+* Removed dependency on external storage systems
+
+---
+
+## Final Note
+
+This design reflects **production-oriented thinking** —
+choosing the simplest architecture that satisfies reliability and scalability requirements.

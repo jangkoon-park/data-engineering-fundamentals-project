@@ -1,141 +1,194 @@
 # Data Transformation
 
-## What This Layer Does
+## Overview
 
-Transformation converts raw data into a form that downstream systems can use reliably.  
-This includes cleaning, normalizing, joining, aggregating, and enforcing schema.
+Designed the transformation layer of a batch data pipeline to ensure **data quality, consistency, and reliable downstream usage**.
 
-> Transformation is where business logic lives.  
-> Everything upstream delivers raw material. Everything downstream consumes structured output.
+Transformation converts raw data into structured, validated data that downstream systems can use without failure.
+
+> Transformation is where business logic lives.
+> Everything upstream delivers raw data. Everything downstream consumes structured output.
+
+---
+
+## What I Built
+
+* Designed a dedicated transformation layer using **Apache Airflow** for batch processing
+* Implemented **schema normalization** to ensure consistent data types before serving
+* Built **idempotent transformation logic** to enable safe pipeline reruns
+* Applied **data validation and cleaning rules** to prevent bad data propagation
+* Structured transformation logic to be **independent from ingestion and serving layers**
+
+---
+
+## Problem → Solution
+
+### 1. Data Quality Issues in Raw Data
+
+**Problem**
+Raw data often contains null values, inconsistent formats, and duplicates, which can break downstream systems.
+
+**Solution**
+Implemented validation and cleaning logic during transformation:
+
+* type casting
+* null handling
+* deduplication
+* field normalization
+
+**Result**
+
+* Improved data consistency
+* Prevented downstream failures
+* Reduced need for defensive query logic
+
+---
+
+### 2. Schema Inconsistency in Elasticsearch
+
+**Problem**
+Dynamic mapping in Elasticsearch can lead to type conflicts and document rejection.
+
+**Solution**
+Applied explicit schema normalization before indexing.
+
+**Result**
+
+* Eliminated mapping conflicts
+* Ensured stable query behavior
+
+---
+
+### 3. Unsafe Pipeline Reruns
+
+**Problem**
+Re-running pipelines can create duplicate or inconsistent data.
+
+**Solution**
+Designed transformation logic to be idempotent:
+
+* overwrite-based writes
+* deterministic processing
+* key-based deduplication
+
+**Result**
+
+* Safe reprocessing
+* No data duplication
+* Reliable recovery from failures
 
 ---
 
 ## Why Transformation Is a Dedicated Layer
 
-A common anti-pattern is embedding transformation inside ingestion or serving.
+Embedding transformation in ingestion or serving creates tight coupling.
 
-**The problem:**
-- Ingestion-time transformation tightly couples extraction logic with business rules
-- Serving-time transformation means every query recomputes the same logic
-- Both approaches make pipelines harder to test, debug, and reuse
+**Issues**
 
-**The principle:**  
-Transformation should be an explicit, isolated stage.  
-Raw data in. Clean, structured data out.
+* Hard to test and debug
+* Logic duplication
+* Reduced reusability
+
+**Design decision**
+Transformation is isolated as a dedicated stage.
+
+**Impact**
+
+* Clear system boundaries
+* Easier maintenance
+* Improved reliability
 
 ---
 
-## Transformation Types
+## Transformation Types Implemented
 
 ### Structural Transformation
 
-Changes the shape of data without applying business logic.
+* Type casting (string → date, numeric, boolean)
+* Field renaming
+* Data normalization
 
-| Operation | Example |
-|---|---|
-| Type casting | String `"2024-01-15"` → Date |
-| Field renaming | `cust_id` → `customer_id` |
-| Flattening | Nested JSON → flat columns |
-| Pivoting | Rows to columns |
-
-These are prerequisites for any downstream processing.  
-They should be deterministic and idempotent.
+→ Ensures consistent schema for downstream systems
 
 ---
 
 ### Cleaning and Validation
 
-Handles data quality issues before they reach downstream consumers.
+* Null handling
+* Deduplication
+* Data validation rules
 
-| Issue | Approach |
-|---|---|
-| Null values | Drop, fill with default, or flag |
-| Duplicates | Deduplicate by key + timestamp |
-| Out-of-range values | Filter or quarantine |
-| Encoding issues | Normalize to UTF-8 |
-
-**Key principle:**  
-Bad data caught early is cheap. Bad data that reaches a dashboard or model is expensive.  
-Validation at transformation time is the right place to enforce quality contracts.
+→ Prevents bad data from reaching serving layer
 
 ---
 
-### Business Logic Transformation
+### Business Logic
 
-Applies domain rules to produce meaningful output.
+* Derived fields
+* Domain-specific transformations
 
-| Operation | Example |
-|---|---|
-| Aggregation | Daily revenue by region |
-| Joining | Orders + customers → enriched order records |
-| Derived fields | `profit = revenue - cost` |
-| Categorization | Map raw status codes to business labels |
-
-This is the most critical category — and the most likely to change.  
-Keeping business logic in the transformation layer (not in SQL views or application code) makes it auditable and testable.
+→ Produces meaningful, query-ready data
 
 ---
 
-## Batch vs. Incremental Transformation
+## Batch vs. Incremental Decision
 
-### Full Recomputation (Batch)
+**Chosen: Full Batch Processing**
 
-Re-processes the entire dataset on each run.
+**Reason**
 
-| Aspect | Characteristic |
-|---|---|
-| Simplicity | High — no state management required |
-| Correctness | Easy to guarantee |
-| Cost | Increases with data volume |
-| Best fit | Small-to-medium datasets, daily pipelines |
+* Dataset is bounded
+* Deterministic output required
+* Simpler and more reliable
 
-### Incremental Processing
+**Impact**
 
-Processes only new or changed records since the last run.
-
-| Aspect | Characteristic |
-|---|---|
-| Efficiency | High — processes less data per run |
-| Complexity | Higher — requires watermarks or change tracking |
-| Risk | Late-arriving data can be missed without careful design |
-| Best fit | Large datasets, frequent pipeline runs |
-
-**Decision in this project:**  
-Full batch recomputation is used intentionally.  
-The dataset is bounded, the pipeline runs on a schedule, and deterministic output is the priority.  
-Incremental processing would add complexity without a proportional benefit here.
+* Predictable results
+* Easier debugging
+* No state management complexity
 
 ---
 
-## Idempotency: A Non-Negotiable Property
+## Idempotency Design
 
-A transformation is idempotent if running it multiple times produces the same result.
+All transformations are designed to be idempotent.
 
-**Why it matters:**  
-Pipelines fail. When they do, you need to re-run safely without producing duplicates or corrupted state.
+**Implementation**
 
-**How to enforce it:**
-- Write outputs to a new partition or file — don't append to existing
-- Use `INSERT OVERWRITE` or equivalent — not `INSERT INTO`
-- Key deduplication on natural business keys, not pipeline-generated IDs
+* overwrite-based outputs
+* deterministic logic
+* deduplication by business key
+
+**Impact**
+
+* Safe reruns
+* No duplicate data
+* Reliable failure recovery
 
 ---
 
 ## Applied to This Project
 
-| Component | Role |
-|---|---|
-| Apache Airflow | Orchestrates transformation jobs on a batch schedule |
-| Transformation logic | Python-based processing — type casting, normalization, schema enforcement |
-| Input | Raw files from NiFi ingestion layer |
-| Output | Schema-normalized files ready for Elasticsearch indexing |
+| Component            | Role                           |
+| -------------------- | ------------------------------ |
+| Apache Airflow       | Batch orchestration            |
+| Transformation logic | Python-based processing        |
+| Input                | Raw files from ingestion layer |
+| Output               | Schema-normalized files        |
 
-**Key design choice — explicit schema normalization:**  
-Rather than relying on Elasticsearch's dynamic mapping to infer field types,  
-all fields are explicitly typed before indexing.
+**Key Design Choice**
 
-This prevents mapping conflicts (a common failure mode in Elasticsearch pipelines)  
-and ensures consistent query behavior across index updates.
+Explicit schema normalization is enforced before data reaches Elasticsearch.
 
-> Dynamic mapping is convenient for exploration.  
-> Explicit schema is required for production reliability.
+**Result**
+
+* Prevented mapping conflicts
+* Ensured consistent query results
+* Increased system reliability
+
+---
+
+## Final Note
+
+This transformation design focuses on **production reliability over complexity**,
+ensuring that data is always clean, consistent, and safe to use.
