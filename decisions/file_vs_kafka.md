@@ -2,9 +2,9 @@
 
 ## Decision Summary
 
-**Chosen approach:** File-based pipeline via Apache NiFi  
-**Alternative considered:** Apache Kafka (event streaming)  
-**Reason:** Batch processing requirements, reproducibility priority, local environment constraints
+**Chosen approach:** File-based pipeline via Apache NiFi
+**Alternative considered:** Apache Kafka (event streaming)
+**Reason:** Batch processing requirements, reproducibility priority, no justification for broker infrastructure
 
 ---
 
@@ -17,110 +17,128 @@ Two fundamentally different models exist:
 1. **File transfer** — data is written to a file, picked up by the next stage
 2. **Event streaming** — data is published as events to a broker, consumed continuously
 
-The choice between them is not about which is more advanced.  
-It's about which fits the actual requirements.
+The choice is not about which is more advanced.
+It is about which fits the actual system requirements.
 
 ---
 
 ## File-Based Pipeline
 
-Data moves as files between stages.  
+Data moves as files between stages.
 Each stage reads from a file, processes it, and writes output to a file for the next stage.
 
 ### Characteristics
 
-| Aspect | Detail |
-|---|---|
-| Coupling | Loose — stages don't need to be running simultaneously |
-| Reproducibility | High — files persist and can be re-read |
-| Latency | Batch — minutes to hours |
-| Operational complexity | Low |
-| Failure recovery | Re-run from the failed file |
-| Tooling | NiFi, Airflow, cron + scripts |
+| Aspect                 | Detail                                                 |
+| ---------------------- | ------------------------------------------------------ |
+| Coupling               | Loose — stages don't need to be running simultaneously |
+| Reproducibility        | High — files persist and can be re-read                |
+| Latency                | Batch — minutes to hours                               |
+| Operational complexity | Low                                                    |
+| Failure recovery       | Re-run from the failed file                            |
+| Tooling                | NiFi, Airflow, cron + scripts                          |
 
 ### Strengths
 
-- **Decoupled execution:** Producer and consumer don't need to be active at the same time
-- **Easy replay:** Files don't disappear after consumption — re-processing is trivial
-- **Debuggable:** Inspect the file at any stage to understand pipeline state
-- **Self-contained:** No broker infrastructure required
+* **Decoupled execution:** Producer and consumer operate independently
+* **Easy replay:** Files remain available after processing
+* **Debuggable:** Each stage output can be directly inspected
+* **Simple architecture:** No broker infrastructure required
 
 ### Limitations
 
-- **Latency:** Not suitable for sub-minute data freshness requirements
-- **Scalability:** Large file volumes require careful partitioning and management
-- **No built-in ordering guarantees across files**
+* **Latency:** Not suitable for near real-time use cases
+* **Scalability:** Requires partitioning strategy for large datasets
+* **Ordering:** No global ordering guarantee across files
 
 ---
 
 ## Kafka (Event Streaming)
 
-Data is published as discrete events to Kafka topics.  
-Consumers read from topics continuously, processing events as they arrive.
+Data is published as events to Kafka topics and consumed continuously.
 
 ### Characteristics
 
-| Aspect | Detail |
-|---|---|
-| Coupling | Loose (via broker), but consumers must manage offset state |
-| Reproducibility | Possible — Kafka retains messages by configured retention period |
-| Latency | Near real-time — milliseconds to seconds |
-| Operational complexity | High |
-| Failure recovery | Replay from offset — but requires offset management design |
-| Tooling | Kafka, Kafka Streams, Flink, Spark Structured Streaming |
+| Aspect                 | Detail                                                  |
+| ---------------------- | ------------------------------------------------------- |
+| Coupling               | Loose via broker, but offset state must be managed      |
+| Reproducibility        | Possible within retention window                        |
+| Latency                | Milliseconds to seconds                                 |
+| Operational complexity | High                                                    |
+| Failure recovery       | Offset replay (requires design)                         |
+| Tooling                | Kafka, Kafka Streams, Flink, Spark Structured Streaming |
 
 ### Strengths
 
-- **Low latency:** Events are available to consumers almost immediately after production
-- **Fan-out:** Multiple consumer groups can read the same topic independently
-- **High throughput:** Designed for millions of events per second
-- **Decoupled at scale:** Producers and consumers are fully independent via the broker
+* **Low latency:** Near real-time processing
+* **Fan-out:** Multiple consumers can read independently
+* **High throughput:** Scales to large event volumes
+* **Decoupling at scale:** Broker separates producers and consumers
 
 ### Limitations
 
-- **Operational overhead:** Kafka requires broker management, partition tuning, consumer group coordination
-- **Offset management:** Consumers must track their position — failure handling is non-trivial
-- **Testing complexity:** Harder to reproduce a specific state for debugging
-- **Overkill for batch:** If data doesn't need to be processed in real-time, Kafka adds complexity without benefit
+* **Operational overhead:** Broker, partitions, consumer groups
+* **Offset management complexity**
+* **Difficult debugging:** Requires replay or tooling
+* **Unnecessary for batch workloads**
 
 ---
 
 ## Trade-off Comparison
 
-| Dimension | File-Based | Kafka |
-|---|---|---|
-| Latency | Minutes to hours | Milliseconds to seconds |
-| Reproducibility | Native — files persist | Possible within retention window |
-| Operational complexity | Low | High |
-| Debugging | Inspect file directly | Requires consumer replay or tooling |
-| Scalability | Limited by file system | Designed for high-throughput scale |
-| Infrastructure dependency | None (local FS or object store) | Broker cluster required |
-| Best fit | Batch, bounded datasets, local/dev environments | Real-time, high-volume, event-driven systems |
+| Dimension       | File-Based        | Kafka                   |
+| --------------- | ----------------- | ----------------------- |
+| Latency         | Minutes to hours  | Milliseconds to seconds |
+| Reproducibility | Native            | Retention-dependent     |
+| Complexity      | Low               | High                    |
+| Debugging       | Direct inspection | Replay required         |
+| Scalability     | Limited           | High                    |
+| Infrastructure  | None              | Required                |
+| Best fit        | Batch pipelines   | Real-time systems       |
 
 ---
 
 ## Decision Rationale for This Project
 
-**Batch processing is the requirement.**  
-Data in this pipeline is processed on a schedule — not in real-time.  
-There is no business requirement for sub-minute latency.
+**Batch processing requirement.**
+Data is processed on a schedule — not continuously.
 
-**Reproducibility is the priority.**  
-Files persist between runs.  
-If a stage fails, the input file is still there — rerun without re-ingestion.  
-With Kafka, reproducing a specific pipeline state requires careful offset management.
+**Reproducibility is critical.**
+Files persist between stages, enabling deterministic reruns.
 
-**Local environment — no broker infrastructure.**  
-Running Kafka locally adds ZooKeeper or KRaft, broker configuration, and consumer group management.  
-None of this overhead is justified when the same pipeline can run with files and Airflow.
+**No justification for broker infrastructure.**
+Kafka requires broker setup, partition configuration, and consumer group management.
+This overhead is only justified when the pipeline genuinely requires real-time event distribution.
+This pipeline does not.
 
-**Isolation of system boundaries.**  
-File-based handoff between NiFi → Airflow → Elasticsearch makes each stage independently observable.  
-Each boundary is a file that can be inspected, validated, and re-fed.
+**Clear system boundaries.**
+File-based handoff (NiFi → Airflow → Elasticsearch) creates observable and testable boundaries.
 
-> **Kafka would be the right choice if:**  
-> - Data needed to be processed within seconds of arrival  
-> - Multiple independent consumers needed to read the same data stream  
-> - Data volume exceeded what batch file processing could handle  
+---
+
+## Practical Implication in This Pipeline
+
+In this pipeline, ingestion is file-based via NiFi and downstream processing is executed in batch via Airflow.
+
+If Kafka had been used:
+
+* Reprocessing failed data would require offset replay logic instead of simple reruns
+* Debugging would require reconstructing consumer state rather than inspecting files
+* Elasticsearch indexing consistency could be affected by partial or out-of-order event consumption, **leading to mapping conflicts or inconsistent search results**
+
+File-based processing ensures:
+
+* deterministic input boundaries per batch run
+* simple recovery using file-level reruns
+* transparent inspection of intermediate data between pipeline stages
+
+---
+
+> **Kafka would be the right choice if:**
+>
+> * Data must be processed in near real-time
+> * Multiple independent consumers need the same data stream
+> * Throughput requirements exceed batch processing capacity
 >
 > None of these conditions apply here.
+> File-based processing is the correct architectural choice.
