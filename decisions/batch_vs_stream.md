@@ -55,7 +55,7 @@ Data is processed continuously as events arrive.
 ### Characteristics
 
 | Aspect           | Detail                                                     |
-| ---------------- | ---------------------------------------------------------- |
+| ----------------- | ----------------------------------------------------------- |
 | Trigger          | Event-driven — each record triggers processing             |
 | Data scope       | Unbounded — the stream has no defined end                  |
 | Latency          | Milliseconds to seconds                                    |
@@ -82,7 +82,7 @@ Data is processed continuously as events arrive.
 ## Trade-off Comparison
 
 | Dimension        | Batch                                        | Stream                                                  |
-| ---------------- | -------------------------------------------- | ------------------------------------------------------- |
+| ----------------- | --------------------------------------------- | -------------------------------------------------------- |
 | Latency          | Minutes to hours                             | Milliseconds to seconds                                 |
 | Complexity       | Low                                          | High                                                    |
 | Failure recovery | Re-run interval                              | Checkpoint replay                                       |
@@ -155,3 +155,21 @@ Batch processing ensures:
 >
 > None of these apply here.
 > Batch is not a compromise — it is the correct architectural fit.
+
+---
+
+## Update — Alternative Implemented for Comparison
+
+This decision was re-examined by actually building the alternative: see
+[`data-engineering-pipeline-labs/07_spark_processing`](../../data-engineering-pipeline-labs/07_spark_processing).
+Rather than argue in the abstract about when a distributed engine pays off,
+the module benchmarks Spark against the equivalent pandas job at four data
+sizes, with outputs verified to match row-for-row before any timing is
+compared.
+
+The crossover measured on an 8-core machine sits at roughly one million rows:
+below it, Spark is up to 30x slower than pandas; above it, Spark's runtime
+stays close to flat while pandas scales linearly. This pipeline's batches are
+well under that threshold, so the reasoning above still holds — but it now
+rests on a measured number instead of a general principle about "unnecessary
+infrastructure complexity."

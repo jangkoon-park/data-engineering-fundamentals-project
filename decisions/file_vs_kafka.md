@@ -33,7 +33,7 @@ Each stage reads from a file, processes it, and writes output to a file for the 
 | ---------------------- | ------------------------------------------------------ |
 | Coupling               | Loose — stages don't need to be running simultaneously |
 | Reproducibility        | High — files persist and can be re-read                |
-| Latency                | Batch — minutes to hours                               |
+| Latency                | Batch — minutes to hours                                |
 | Operational complexity | Low                                                    |
 | Failure recovery       | Re-run from the failed file                            |
 | Tooling                | NiFi, Airflow, cron + scripts                          |
@@ -142,3 +142,23 @@ File-based processing ensures:
 >
 > None of these conditions apply here.
 > File-based processing is the correct architectural choice.
+
+---
+
+## Update — Alternative Implemented for Comparison
+
+This decision was re-examined by actually building the alternative: see
+[`data-engineering-pipeline-labs/06_kafka_streaming_ingestion`](../../data-engineering-pipeline-labs/06_kafka_streaming_ingestion).
+It runs a real single-broker Kafka cluster, keyed by `site_id` for per-site
+ordering, with offsets committed only after each batch is written to disk and
+malformed records routed to a dead-letter topic instead of being dropped or
+silently coerced.
+
+The reasoning above held: this pipeline's bounded, scheduled workload still
+gets no benefit from continuous ingestion. What changed is that the trade-off
+is now backed by two working implementations instead of one implementation
+and an argument. The module also surfaced a failure mode this document didn't
+anticipate — a single Kafka listener cannot serve both host and container
+clients, because Kafka advertises a callback address after the first
+connection — which is exactly the kind of operational cost that doesn't show
+up until the alternative is actually built.
